@@ -9,6 +9,7 @@ import Cogl from 'gi://Cogl';
 import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
 import Pango from 'gi://Pango';
+import Graphene from 'gi://Graphene';
 import Soup from 'gi://Soup?version=3.0';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -116,8 +117,14 @@ class ClaudeIndicator extends PanelMenu.Button {
         this.add_child(box);
 
         this.menu.box.add_style_class_name('zr-claude-menu');
-        const header = new PopupMenu.PopupMenuItem('Utilisation Claude', {reactive: false, can_focus: false});
-        header.add_style_class_name('zr-usage-header');
+        const header = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false, style_class: 'zr-menu-head'});
+        header.add_child(new St.Label({text: 'Utilisation Claude', style_class: 'zr-menu-title', x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+        const refresh = new St.Button({
+            style_class: 'zr-icon-btn', can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'view-refresh-symbolic', icon_size: 16}),
+        });
+        refresh.connect('clicked', () => this.refresh());
+        header.add_child(refresh);
         this.menu.addMenuItem(header);
         this._sessionRow = new UsageRow('Session · 5 heures');
         this._weeklyRow = new UsageRow('Hebdomadaire · 7 jours');
@@ -127,7 +134,6 @@ class ClaudeIndicator extends PanelMenu.Button {
         this._status = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
         this._status.add_style_class_name('zr-usage-status');
         this.menu.addMenuItem(this._status);
-        this.menu.addAction('Actualiser', () => this.refresh());
 
         this._http = new Soup.Session({timeout: 15, user_agent: 'zecross-rice-gnome'});
         this._cancellable = new Gio.Cancellable();
@@ -1466,7 +1472,7 @@ class SpotifyIndicator extends PanelMenu.Button {
 
 // --------------------------------------------------------- Îlot Discord (vocaux)
 
-// Ligne de menu cliquable qui NE ferme PAS le menu (déplier un vocal, ☆, 📌).
+// Ligne de menu cliquable qui NE ferme PAS le menu (déplier un vocal, ami, épingle).
 // Les clics passent par PopupBaseMenuItem (fiable), pas par un bouton imbriqué.
 const DcToggleItem = GObject.registerClass(
 class DcToggleItem extends PopupMenu.PopupBaseMenuItem {
@@ -1529,13 +1535,14 @@ class DiscordIndicator extends PanelMenu.Button {
         // épingler le vocal où je suis (le menu reste ouvert)
         this._pinCurrent = new DcToggleItem({style_class: 'zr-dc-pin-current'});
         this._pinCurrentLabel = new St.Label({text: '', style_class: 'zr-dc-action-label', y_align: Clutter.ActorAlign.CENTER});
+        this._pinCurrent.add_child(new St.Icon({icon_name: 'view-pin-symbolic', style_class: 'zr-dc-action-icon', y_align: Clutter.ActorAlign.CENTER}));
         this._pinCurrent.add_child(this._pinCurrentLabel);
         this._pinCurrent._onToggle = () => {
             const ch = this._state.channel;
             if (!ch)
                 return;
             ch.pinned = !ch.pinned;
-            this._pinCurrentLabel.text = ch.pinned ? '📌  Désépingler ce vocal' : '📌  Épingler ce vocal';
+            this._pinCurrentLabel.text = ch.pinned ? 'Désépingler ce vocal' : 'Épingler ce vocal';
             this._send({cmd: 'pin', id: ch.id, name: ch.name, on: ch.pinned});
         };
         this.menu.addMenuItem(this._pinCurrent);
@@ -1680,7 +1687,7 @@ class DiscordIndicator extends PanelMenu.Button {
         this._leaveBtn.visible = inVoice;
         this._pinCurrent.visible = inVoice;
         if (inVoice)
-            this._pinCurrentLabel.text = st.channel.pinned ? '📌  Désépingler ce vocal' : '📌  Épingler ce vocal';
+            this._pinCurrentLabel.text = st.channel.pinned ? 'Désépingler ce vocal' : 'Épingler ce vocal';
         this._joinMenu.visible = st.ok;
 
         if (!st.ok) {
@@ -1724,7 +1731,7 @@ class DiscordIndicator extends PanelMenu.Button {
         this.add_style_class_name('zr-discord-live');
         const ch = st.channel;
         this._chanLabel.text = ch.name;
-        this._header.label.text = ch.guild ? `🔊 ${ch.name} — ${ch.guild}` : `🔊 ${ch.name}`;
+        this._header.label.text = ch.guild ? `${ch.name} · ${ch.guild}` : ch.name;
 
         const members = st.members ?? [];
         members.slice(0, 5).forEach(m => this._avatars.add_child(this._avatar(m, 20, 'zr-dc-avatar-sm')));
@@ -1773,7 +1780,7 @@ class DiscordIndicator extends PanelMenu.Button {
         for (const c of list)
             this._addChannel(c);
         if (msg.friends_known === false)
-            note('Clique un vocal : ☆ sur tes amis, 📌 pour épingler');
+            note('Clique un vocal pour marquer tes amis ou l\'épingler');
     }
 
     _refill() {
@@ -1796,7 +1803,7 @@ class DiscordIndicator extends PanelMenu.Button {
         friends.slice(0, 6).forEach(f => faces.add_child(this._avatar(f, 26, 'zr-dc-face')));
         head.add_child(faces);
         const txt = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'zr-dc-chan-txt'});
-        const name = new St.Label({text: `${c.pinned ? '📌 ' : ''}${c.name}`, style_class: 'zr-dc-chan-name'});
+        const name = new St.Label({text: c.name, style_class: 'zr-dc-chan-name'});
         name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         txt.add_child(name);
         const empty = (c.people ?? []).length === 0;
@@ -1804,6 +1811,8 @@ class DiscordIndicator extends PanelMenu.Button {
         sub.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         txt.add_child(sub);
         head.add_child(txt);
+        if (c.pinned)
+            head.add_child(new St.Icon({icon_name: 'view-pin-symbolic', style_class: 'zr-dc-pinned', y_align: Clutter.ActorAlign.CENTER}));
         head.add_child(new St.Icon({icon_name: open ? 'pan-down-symbolic' : 'pan-end-symbolic', style_class: 'zr-dc-chev', y_align: Clutter.ActorAlign.CENTER}));
         head._onToggle = () => {
             if (open)
@@ -1827,11 +1836,11 @@ class DiscordIndicator extends PanelMenu.Button {
                 n.add_style_class_name('zr-dc-stranger');
             line.add_child(n);
             if (!f.me) {
-                const star = new St.Label({text: f.friend ? '★' : '☆', style_class: `zr-dc-star${f.friend ? ' zr-dc-star-on' : ''}`, y_align: Clutter.ActorAlign.CENTER});
+                const star = new St.Icon({icon_name: f.friend ? 'starred-symbolic' : 'non-starred-symbolic', style_class: `zr-dc-star${f.friend ? ' zr-dc-star-on' : ''}`, y_align: Clutter.ActorAlign.CENTER});
                 line.add_child(star);
                 line._onToggle = () => {
                     f.friend = !f.friend;
-                    star.text = f.friend ? '★' : '☆';
+                    star.icon_name = f.friend ? 'starred-symbolic' : 'non-starred-symbolic';
                     if (f.friend)
                         star.add_style_class_name('zr-dc-star-on');
                     else
@@ -1842,7 +1851,8 @@ class DiscordIndicator extends PanelMenu.Button {
             menu.addMenuItem(line);
         }
         const pin = new DcToggleItem({style_class: 'zr-dc-action'});
-        pin.add_child(new St.Label({text: c.pinned ? '📌  Désépingler ce vocal' : '📌  Épingler ce vocal', style_class: 'zr-dc-action-label'}));
+        pin.add_child(new St.Icon({icon_name: 'view-pin-symbolic', style_class: 'zr-dc-action-icon', y_align: Clutter.ActorAlign.CENTER}));
+        pin.add_child(new St.Label({text: c.pinned ? 'Désépingler ce vocal' : 'Épingler ce vocal', style_class: 'zr-dc-action-label', y_align: Clutter.ActorAlign.CENTER}));
         pin._onToggle = () => this._send({cmd: 'pin', id: c.id, name: c.name, on: !c.pinned});
         menu.addMenuItem(pin);
         const join = new PopupMenu.PopupMenuItem('Rejoindre');
@@ -2516,6 +2526,375 @@ class WindowRaiser {
     }
 }
 
+// ------------------------------------------- Page GitHub du menu de la date
+// Le bouton du milieu (date) garde son agenda ; deux onglets en haut du menu
+// basculent vers une page avec la grille de contributions GitHub de l'année
+// (via « gh api graphql ») et les derniers commits des dépôts git du dossier perso.
+
+const GH_QUERY = 'query{viewer{login avatarUrl(size: 160) followers{totalCount} following{totalCount} ' +
+    'repositories(ownerAffiliations: OWNER){totalCount} pullRequests{totalCount} contributionsCollection{contributionCalendar{' +
+    'totalContributions weeks{contributionDays{date weekday contributionCount contributionLevel}}}}}}';
+const GH_LEVELS = {NONE: 0, FIRST_QUARTILE: 1, SECOND_QUARTILE: 2, THIRD_QUARTILE: 3, FOURTH_QUARTILE: 4};
+const GH_STALE_MS = 10 * 60_000;
+const GH_CELL_STEP = 11; // case de 9 px + 2 px d'écart (doit suivre le CSS .zr-gh-cell)
+const GIT_HISTORY_MAX = 10;
+// dépôts sous le dossier perso (mêmes exclusions que zgithub), puis les commits
+// des 60 derniers jours signés avec l'adresse git configurée dans chaque dépôt
+const GIT_HISTORY_SCRIPT = `
+find "$HOME" -maxdepth 5 \\( -name node_modules -o -name .cache -o -name .local -o -name .npm \\
+  -o -name .cargo -o -name .rustup -o -name snap -o -name .gradle -o -name .m2 -o -name .nvm \\
+  -o -name .config -o -name .mozilla -o -name .claude -o -name target -o -name build -o -name dist \\
+  -o -name .venv -o -name venv \\) -prune -o -name .git -print -prune 2>/dev/null |
+while IFS= read -r g; do
+  r=\${g%/.git}
+  e=$(git -C "$r" config user.email) || continue
+  git -C "$r" log --all --since=60.days --author="$e" -n 15 --format='%ct%x1f%h%x1f%s' 2>/dev/null |
+    while IFS= read -r l; do printf '%s\\037%s\\n' "$r" "$l"; done
+done`;
+
+async function runCapture(argv, cancellable) {
+    const proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+    const [out, err] = await proc.communicate_utf8_async(null, cancellable);
+    if (!proc.get_successful())
+        throw new Error((err ?? '').trim().split('\n').pop() || `code ${proc.get_exit_status()}`);
+    return out ?? '';
+}
+
+function formatAgo(unix) {
+    const secs = Math.max(0, Math.floor(Date.now() / 1000) - unix);
+    if (secs < 60)
+        return 'à l\'instant';
+    if (secs < 3600)
+        return `il y a ${Math.floor(secs / 60)} min`;
+    if (secs < 86400)
+        return `il y a ${Math.floor(secs / 3600)} h`;
+    const days = Math.floor(secs / 86400);
+    if (days === 1)
+        return 'hier';
+    if (days < 7)
+        return `il y a ${days} j`;
+    return GLib.DateTime.new_from_unix_local(unix).format('%e %b').trim();
+}
+
+function plural(n, word) {
+    return `${n} ${word}${n > 1 ? 's' : ''}`;
+}
+
+// séparateur décoratif : ligne qui s'allume vers le centre, losange, titre, losange, ligne
+function neonDivider(text) {
+    const row = new St.BoxLayout({style_class: 'zr-divider', x_expand: true});
+    const line = side => new St.Widget({style_class: `zr-divider-line zr-divider-${side}`, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+    const diamond = () => new St.Widget({
+        style_class: 'zr-divider-diamond', y_align: Clutter.ActorAlign.CENTER,
+        pivot_point: new Graphene.Point({x: 0.5, y: 0.5}), rotation_angle_z: 45,
+    });
+    row.add_child(line('left'));
+    row.add_child(diamond());
+    row.add_child(new St.Label({text, style_class: 'zr-divider-text', y_align: Clutter.ActorAlign.CENTER}));
+    row.add_child(diamond());
+    row.add_child(line('right'));
+    return row;
+}
+
+class DateMenuGithubPage {
+    constructor() {
+        this._dateMenu = Main.panel.statusArea.dateMenu;
+        const menu = this._dateMenu.menu;
+        this._menu = menu;
+        // l'agenda d'origine : premier enfant de la boîte du menu (calendrier + notifications)
+        this._agenda = menu.box.get_first_child();
+        this._cancellable = new Gio.Cancellable();
+        this._lastOk = 0;
+        this._loading = false;
+
+        // ---- onglets
+        this._tabs = new St.BoxLayout({style_class: 'zr-dm-tabs', x_align: Clutter.ActorAlign.CENTER});
+        this._agendaTab = this._makeTab('Agenda', () => this._show(false));
+        this._githubTab = this._makeTab('GitHub', () => this._show(true));
+        menu.box.insert_child_at_index(this._tabs, 0);
+
+        // ---- page
+        this._page = new St.BoxLayout({vertical: true, style_class: 'zr-gh-page', visible: false});
+
+        // carte de profil : photo, pseudo, compteurs, puis quatre chiffres clés
+        const profile = new St.BoxLayout({vertical: true, style_class: 'zr-gh-profile', x_align: Clutter.ActorAlign.CENTER});
+        // photo de profil : téléchargée une fois puis gardée dans ~/.cache/zecross-rice ; clic = profil
+        this._avatar = new St.Button({style_class: 'zr-gh-avatar', can_focus: true});
+        this._avatar.connect('clicked', () => this._openUrl(`https://github.com/${this._user ?? ''}`));
+        // anneau fin décollé de la photo (déco néon)
+        this._avatarRing = new St.Bin({style_class: 'zr-gh-avatar-ring', visible: false, x_align: Clutter.ActorAlign.CENTER, child: this._avatar});
+        profile.add_child(this._avatarRing);
+        this._login = new St.Button({label: 'GitHub', style_class: 'zr-gh-login', can_focus: true, x_align: Clutter.ActorAlign.CENTER});
+        this._login.connect('clicked', () => this._openUrl(`https://github.com/${this._user ?? ''}`));
+        profile.add_child(this._login);
+        this._meta = new St.Label({text: '', style_class: 'zr-gh-meta', x_align: Clutter.ActorAlign.CENTER});
+        profile.add_child(this._meta);
+        this._page.add_child(profile);
+
+        const stats = new St.BoxLayout({style_class: 'zr-gh-stats', x_expand: true});
+        this._stats = {};
+        for (const [key, label] of [['total', 'contributions · 1 an'], ['streak', 'série en cours'],
+            ['best', 'meilleure série'], ['prs', 'pull requests']]) {
+            const tile = new St.BoxLayout({vertical: true, style_class: 'zr-gh-stat', x_expand: true});
+            const value = new St.Label({text: '—', style_class: 'zr-gh-stat-value', x_align: Clutter.ActorAlign.CENTER});
+            tile.add_child(value);
+            tile.add_child(new St.Label({text: label, style_class: 'zr-gh-stat-label', x_align: Clutter.ActorAlign.CENTER}));
+            stats.add_child(tile);
+            this._stats[key] = value;
+        }
+        this._page.add_child(stats);
+
+        this._page.add_child(neonDivider('Contributions'));
+        const gridFrame = new St.BoxLayout({vertical: true, style_class: 'zr-gh-frame'});
+        this._page.add_child(gridFrame);
+        this._info = new St.Label({text: 'Chargement…', style_class: 'zr-gh-info'});
+        gridFrame.add_child(this._info);
+
+        this._months = new St.Widget({style_class: 'zr-gh-months'}); // FixedLayout : un nom de mois par colonne
+        const calendar = new St.BoxLayout({vertical: true, style_class: 'zr-gh-calendar'});
+        calendar.add_child(this._months);
+        const gridRow = new St.BoxLayout({style_class: 'zr-gh-grid-row'});
+        const weekdays = new St.BoxLayout({vertical: true, style_class: 'zr-gh-weekdays'});
+        ['', 'lun', '', 'mer', '', 'ven', ''].forEach(d =>
+            weekdays.add_child(new St.Label({text: d, style_class: 'zr-gh-weekday'})));
+        gridRow.add_child(weekdays);
+        this._grid = new St.BoxLayout({style_class: 'zr-gh-grid'});
+        gridRow.add_child(this._grid);
+        calendar.add_child(gridRow);
+        gridFrame.add_child(calendar);
+
+        const legend = new St.BoxLayout({style_class: 'zr-gh-legend', x_align: Clutter.ActorAlign.END});
+        legend.add_child(new St.Label({text: 'Moins', style_class: 'zr-gh-legend-text'}));
+        for (let l = 0; l <= 4; l++)
+            legend.add_child(new St.Widget({style_class: `zr-gh-cell zr-gh-l${l}`, y_align: Clutter.ActorAlign.CENTER}));
+        legend.add_child(new St.Label({text: 'Plus', style_class: 'zr-gh-legend-text'}));
+        gridFrame.add_child(legend);
+
+        this._page.add_child(neonDivider('Historique git récent'));
+        this._history = new St.BoxLayout({vertical: true, style_class: 'zr-gh-history zr-gh-frame'});
+        this._page.add_child(this._history);
+
+        // pied : état de la mise à jour + petit bouton d'actualisation
+        const foot = new St.BoxLayout({style_class: 'zr-gh-foot'});
+        this._status = new St.Label({text: '', style_class: 'zr-gh-status', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        foot.add_child(this._status);
+        const refresh = new St.Button({
+            style_class: 'zr-gh-icon-btn', can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'view-refresh-symbolic', icon_size: 12}),
+        });
+        refresh.connect('clicked', () => this.refresh());
+        foot.add_child(refresh);
+        this._page.add_child(foot);
+
+        menu.box.add_child(this._page);
+
+        // à chaque fermeture, le menu revient sur l'agenda
+        this._openId = menu.connect('open-state-changed', (_m, open) => {
+            if (!open)
+                this._show(false);
+        });
+        this._show(false);
+    }
+
+    _makeTab(text, onClick) {
+        const tab = new St.Button({label: text, style_class: 'zr-dm-tab', can_focus: true, toggle_mode: false});
+        tab.connect('clicked', onClick);
+        this._tabs.add_child(tab);
+        return tab;
+    }
+
+    _show(github) {
+        // pas de min_width/min_height forcés ici : un minimum plus grand que la taille
+        // naturelle du contenu fait planter GNOME Shell 50 (signal 6)
+        this._page.visible = github;
+        if (this._agenda)
+            this._agenda.visible = !github;
+        this._agendaTab.checked = !github;
+        this._githubTab.checked = github;
+        if (github && Date.now() - this._lastOk > GH_STALE_MS)
+            this.refresh();
+    }
+
+    _openUrl(url) {
+        this._menu.close();
+        try {
+            Gio.AppInfo.launch_default_for_uri(url, global.create_app_launch_context(0, -1));
+        } catch (e) {
+            console.error('zecross-rice: ouverture impossible', e);
+        }
+    }
+
+    async refresh() {
+        if (this._loading)
+            return;
+        this._loading = true;
+        this._status.text = 'Actualisation…';
+        const [gh, git] = await Promise.allSettled([
+            runCapture(['gh', 'api', 'graphql', '-f', `query=${GH_QUERY}`], this._cancellable),
+            runCapture(['bash', '-c', GIT_HISTORY_SCRIPT], this._cancellable),
+        ]);
+        this._loading = false;
+        if (this._cancellable.is_cancelled())
+            return;
+
+        const errors = [];
+        try {
+            if (gh.status === 'rejected')
+                throw gh.reason;
+            this._applyCalendar(JSON.parse(gh.value).data.viewer);
+        } catch (e) {
+            errors.push(`GitHub : ${e.message}`);
+            if (!this._user)
+                this._info.text = 'Grille indisponible — « gh auth login » ?';
+        }
+        try {
+            if (git.status === 'rejected')
+                throw git.reason;
+            this._applyHistory(git.value);
+        } catch (e) {
+            errors.push(`git : ${e.message}`);
+        }
+        if (errors.length === 0)
+            this._lastOk = Date.now();
+        this._status.text = errors.length
+            ? errors.join(' · ')
+            : `Mis à jour à ${GLib.DateTime.new_now_local().format('%H:%M')}`;
+    }
+
+    _applyCalendar(viewer) {
+        const cal = viewer.contributionsCollection.contributionCalendar;
+        this._user = viewer.login;
+        this._login.label = `@${viewer.login}`;
+        if (viewer.avatarUrl)
+            this._loadAvatar(viewer.avatarUrl).catch(e => console.error('zecross-rice: photo GitHub', e));
+        this._total = 'Survole une case pour le détail du jour';
+        this._info.text = this._total;
+        this._meta.text = [plural(viewer.repositories?.totalCount ?? 0, 'dépôt'),
+            plural(viewer.followers?.totalCount ?? 0, 'abonné'),
+            plural(viewer.following?.totalCount ?? 0, 'abonnement')].join('  ·  ');
+
+        // séries : jours d'affilée avec au moins une contribution (aujourd'hui vide ne casse pas la série)
+        const days = cal.weeks.flatMap(w => w.contributionDays);
+        let best = 0, run = 0;
+        for (const d of days) {
+            run = d.contributionCount > 0 ? run + 1 : 0;
+            best = Math.max(best, run);
+        }
+        let streak = 0;
+        for (let i = days.length - 1; i >= 0; i--) {
+            if (days[i].contributionCount > 0)
+                streak++;
+            else if (i !== days.length - 1)
+                break;
+        }
+        this._stats.total.text = `${cal.totalContributions}`;
+        this._stats.streak.text = `${streak} j`;
+        this._stats.best.text = `${best} j`;
+        this._stats.prs.text = `${viewer.pullRequests?.totalCount ?? 0}`;
+
+        this._grid.destroy_all_children();
+        this._months.destroy_all_children();
+        const step = GH_CELL_STEP * scale();
+        let lastMonth = -1;
+        cal.weeks.forEach((week, i) => {
+            const col = new St.BoxLayout({vertical: true, style_class: 'zr-gh-week'});
+            // la première semaine peut commencer en milieu de semaine (0 = dimanche)
+            for (let pad = 0; pad < (week.contributionDays[0]?.weekday ?? 0); pad++)
+                col.add_child(new St.Widget({style_class: 'zr-gh-cell zr-gh-empty'}));
+            for (const day of week.contributionDays) {
+                const level = GH_LEVELS[day.contributionLevel] ?? 0;
+                const cell = new St.Widget({style_class: `zr-gh-cell zr-gh-l${level}`, reactive: true, track_hover: true});
+                const [y, m, d] = day.date.split('-').map(Number);
+                cell.connect('notify::hover', () => {
+                    this._info.text = cell.hover
+                        ? `${plural(day.contributionCount, 'contribution')} · ` +
+                          GLib.DateTime.new_local(y, m, d, 0, 0, 0).format('%A %e %B %Y').replace(/\s+/g, ' ')
+                        : this._total;
+                });
+                col.add_child(cell);
+            }
+            this._grid.add_child(col);
+
+            // nom du mois au-dessus de la première semaine qui le contient
+            const first = week.contributionDays[0]?.date;
+            if (!first)
+                return;
+            const [y, m] = first.split('-').map(Number);
+            if (m !== lastMonth) {
+                if (lastMonth !== -1 && i < cal.weeks.length - 2) {
+                    const label = new St.Label({
+                        text: GLib.DateTime.new_local(y, m, 1, 0, 0, 0).format('%b').replace('.', ''),
+                        style_class: 'zr-gh-month',
+                    });
+                    label.set_position(Math.round(i * step), 0);
+                    this._months.add_child(label);
+                }
+                lastMonth = m;
+            }
+        });
+    }
+
+    async _loadAvatar(url) {
+        // un nom par adresse : le cache d'images de GNOME ne relit pas un fichier modifié
+        const dir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'zecross-rice']);
+        const path = GLib.build_filenamev([dir, `github-avatar-${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA1, url, -1)}.png`]);
+        const file = Gio.File.new_for_path(path);
+        if (!file.query_exists(null)) {
+            this._http ??= new Soup.Session({timeout: 15, user_agent: 'zecross-rice-gnome'});
+            const msg = Soup.Message.new('GET', url);
+            const bytes = await this._http.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, this._cancellable);
+            if (msg.get_status() !== 200)
+                throw new Error(`HTTP ${msg.get_status()}`);
+            GLib.mkdir_with_parents(dir, 0o700);
+            file.replace_contents(bytes.get_data(), null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+        }
+        this._avatar.style = `background-image: url("${file.get_uri()}");`;
+        this._avatarRing.show();
+    }
+
+    _applyHistory(out) {
+        const seen = new Set();
+        const commits = [];
+        for (const line of out.split('\n')) {
+            const [repo, ts, hash, ...subject] = line.split('\x1f');
+            if (!hash || seen.has(hash))
+                continue;
+            seen.add(hash);
+            commits.push({repo: GLib.path_get_basename(repo), ts: Number(ts), hash, subject: subject.join(' ')});
+        }
+        commits.sort((a, b) => b.ts - a.ts);
+
+        this._history.destroy_all_children();
+        if (commits.length === 0) {
+            this._history.add_child(new St.Label({text: 'Aucun commit ces 60 derniers jours', style_class: 'zr-gh-empty-text'}));
+            return;
+        }
+        for (const c of commits.slice(0, GIT_HISTORY_MAX)) {
+            const row = new St.BoxLayout({style_class: 'zr-gh-commit', reactive: true, track_hover: true});
+            const repo = new St.Label({text: c.repo, style_class: 'zr-gh-repo', y_align: Clutter.ActorAlign.CENTER});
+            repo.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            row.add_child(repo);
+            const subject = new St.Label({text: c.subject, style_class: 'zr-gh-subject', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+            subject.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            row.add_child(subject);
+            row.add_child(new St.Label({text: formatAgo(c.ts), style_class: 'zr-gh-ago', y_align: Clutter.ActorAlign.CENTER}));
+            this._history.add_child(row);
+        }
+    }
+
+    destroy() {
+        this._cancellable.cancel();
+        this._http?.abort();
+        if (this._openId)
+            this._menu.disconnect(this._openId);
+        this._openId = 0;
+        if (this._agenda)
+            this._agenda.visible = true;
+        this._tabs.destroy();
+        this._page.destroy();
+    }
+}
+
 export default class ZecrossRiceCore {
     constructor(ext) {
         this._ext = ext;
@@ -2537,6 +2916,8 @@ export default class ZecrossRiceCore {
             Main.panel.addToStatusArea('zr-scroll', this._scroll, 3, 'left');
         }
         this._islands = new PanelIslands();
+        if (Main.panel.statusArea.dateMenu)
+            this._githubPage = new DateMenuGithubPage();
 
         this._dockSearch = new DockSearch(() => this.openLauncher());
         this._rounder = new WindowRounder();
@@ -2596,6 +2977,8 @@ export default class ZecrossRiceCore {
         this._placer = null;
         this._bottomGap?.destroy();
         this._bottomGap = null;
+        this._githubPage?.destroy();
+        this._githubPage = null;
         this._islands?.destroy();
         this._islands = null;
         this._spotify?.destroy();
